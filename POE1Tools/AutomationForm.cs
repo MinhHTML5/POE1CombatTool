@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -65,6 +65,32 @@ namespace POE1Tools
         {
             _automationModule = automationModule;
             InitializeComponent();
+            CreateLogTextControl();
+        }
+
+        private TextBox _txtLogText;
+
+        // The text box of the "Client.txt line contains" condition, it takes the place of the number box
+        private void CreateLogTextControl()
+        {
+            _txtLogText = new TextBox
+            {
+                Location = new Point(192, 79),
+                Size = new Size(288, 23),
+                Visible = false
+            };
+            _txtLogText.TextChanged += txtLogText_TextChanged;
+            grpLink.Controls.Add(_txtLogText);
+        }
+
+        private void txtLogText_TextChanged(object sender, EventArgs e)
+        {
+            ActionCondition condition = GetSelectedCondition();
+            if (_updatingSelection || condition == null || condition.Type != ConditionType.ClientLogText) return;
+
+            condition.LogText = _txtLogText.Text;
+            canvas.RefreshGraph();
+            UpdateControls();
         }
 
         private void AutomationForm_Load(object sender, EventArgs e)
@@ -1115,9 +1141,16 @@ namespace POE1Tools
             grpScreen.Enabled = condition.Type == ConditionType.ScreenMatch;
             // The number box is the loop count or the seconds, depending on the type
             bool hasValue = condition.Type == ConditionType.MacroLooped || condition.Type == ConditionType.MacroRanFor;
-            lblValue.Visible = hasValue;
+            bool hasLogText = condition.Type == ConditionType.ClientLogText;
+            lblValue.Visible = hasValue || hasLogText;
             numValue.Visible = hasValue;
             lblValueUnit.Visible = hasValue;
+            _txtLogText.Visible = hasLogText;
+            if (hasLogText)
+            {
+                lblValue.Text = "Text to find:";
+                _txtLogText.Text = condition.LogText ?? "";
+            }
             if (condition.Type == ConditionType.MacroLooped)
             {
                 lblValue.Text = "Number of loops:";
@@ -1341,6 +1374,17 @@ namespace POE1Tools
                     }
 
                     ActionCondition condition = link.Condition ?? new ActionCondition();
+                    if (condition.Type == ConditionType.ClientLogText)
+                    {
+                        if (string.IsNullOrEmpty(condition.LogText))
+                        {
+                            error = "A Client.txt condition of macro \"" + node.DisplayName + "\" has no text.";
+                            break;
+                        }
+                        step.LogChecks.Add(new AutomationLogCheck { Text = condition.LogText, Targets = targets });
+                        continue;
+                    }
+
                     if (condition.Type != ConditionType.ScreenMatch)
                     {
                         // "Ended" is the same as "looped 1 time"

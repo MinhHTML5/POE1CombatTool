@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -28,6 +28,9 @@ namespace POE1Tools.Utilities
         public MouseButtons Button { get; set; }
         public double XPercent { get; set; }
         public double YPercent { get; set; }
+        // Used by KeyDown / KeyUp: true if the mouse position (XPercent / YPercent) was recorded with the key.
+        // The cursor is moved there before the key is pressed. Macros recorded before this existed don't have it
+        public bool HasPosition { get; set; }
 
         // Position in pixels, only found in files saved by older versions. Converted by MacroPresetStore.Load
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -56,7 +59,9 @@ namespace POE1Tools.Utilities
 
         public string DescribeDetail()
         {
-            return IsMouse ? Button + " at (" + XPercent.ToString("0.00") + "%, " + YPercent.ToString("0.00") + "%)" : Key.ToString();
+            string position = " at (" + XPercent.ToString("0.00") + "%, " + YPercent.ToString("0.00") + "%)";
+            if (IsMouse) return Button + position;
+            return HasPosition ? Key + position : Key.ToString();
         }
     }
 
@@ -215,7 +220,9 @@ namespace POE1Tools.Utilities
         // The macro played until its end a number of times
         MacroLooped,
         // The macro has been playing for some time. Checked at the end of each loop
-        MacroRanFor
+        MacroRanFor,
+        // A new line of Client.txt contains a text
+        ClientLogText
     }
 
     // The condition of a link: when it is met, the action goes to the target of the link
@@ -227,7 +234,8 @@ namespace POE1Tools.Utilities
             "This macro finished (played once)",
             "An area of the screen matches a sample",
             "This macro has looped for a number of times",
-            "This macro has run for a number of seconds"
+            "This macro has run for a number of seconds",
+            "A new line of Client.txt contains a text"
         };
 
         public ConditionType Type { get; set; } = ConditionType.MacroEnded;
@@ -236,6 +244,9 @@ namespace POE1Tools.Utilities
         public int LoopCount { get; set; } = 5;
         // Used by ConditionType.MacroRanFor
         public double RunSeconds { get; set; } = 60;
+
+        // Used by ConditionType.ClientLogText: a line of Client.txt (written while the macro plays) containing this text, ignoring case
+        public string LogText { get; set; } = "";
 
         // Everything below is only used by ConditionType.ScreenMatch
         public int CheckInterval { get; set; } = 500;
@@ -266,6 +277,7 @@ namespace POE1Tools.Utilities
             if (Type == ConditionType.MacroEnded) return "Macro finished";
             if (Type == ConditionType.MacroLooped) return "Macro has looped " + LoopCount + " times";
             if (Type == ConditionType.MacroRanFor) return "Macro has run for " + RunSeconds.ToString("0.#") + " seconds";
+            if (Type == ConditionType.ClientLogText) return "A new Client.txt line contains \"" + LogText + "\"";
             return "Every " + CheckInterval + " ms, screen at (" + RegionX + ", " + RegionY + ") " + RegionWidth + "x" + RegionHeight
                 + " matches sample >= " + MatchPercent + "%";
         }
@@ -276,6 +288,7 @@ namespace POE1Tools.Utilities
             if (Type == ConditionType.MacroEnded) return "finished";
             if (Type == ConditionType.MacroLooped) return "looped " + LoopCount + "x";
             if (Type == ConditionType.MacroRanFor) return "ran " + RunSeconds.ToString("0.#") + " s";
+            if (Type == ConditionType.ClientLogText) return "log: " + (string.IsNullOrEmpty(LogText) ? "(no text!)" : LogText);
             return "screen " + MatchPercent + "%" + (NeedsSample ? " (no sample!)" : "");
         }
     }
@@ -703,7 +716,7 @@ namespace POE1Tools.Utilities
             // Key presses have no position, theirs was always (0, 0)
             if (action.IsMouse)
             {
-                System.Drawing.Size screen = Screen.PrimaryScreen.Bounds.Size;
+                System.Drawing.Size screen = ScreenHelper.Current.Bounds.Size;
                 action.XPercent = InputHook.PixelToPercent(action.X ?? 0, screen.Width);
                 action.YPercent = InputHook.PixelToPercent(action.Y ?? 0, screen.Height);
             }

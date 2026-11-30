@@ -228,6 +228,11 @@ namespace POE1Tools.Utilities
         const int INPUT_MOUSE = 0;
         const uint MOUSEEVENTF_MOVE = 0x0001;
         const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
+        const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
+        const int SM_XVIRTUALSCREEN = 76;
+        const int SM_YVIRTUALSCREEN = 77;
+        const int SM_CXVIRTUALSCREEN = 78;
+        const int SM_CYVIRTUALSCREEN = 79;
         const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
         const uint MOUSEEVENTF_LEFTUP = 0x0004;
 
@@ -267,23 +272,10 @@ namespace POE1Tools.Utilities
             SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
         }
 
+        // Move to the exact desktop pixel (x, y)
         public void MoveMouse(int x, int y)
         {
-            int screenWidth = GetSystemMetrics(0);
-            int screenHeight = GetSystemMetrics(1);
-
-            int absX = x * 65535 / screenWidth;
-            int absY = y * 65535 / screenHeight;
-
-            INPUT[] inputs = new INPUT[1];
-
-            // Move to target (invisibly if you want)
-            inputs[0].type = INPUT_MOUSE;
-            inputs[0].mi.dx = absX;
-            inputs[0].mi.dy = absY;
-            inputs[0].mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
-
-            SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+            MoveMouseTo(x, y);
         }
 
         const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
@@ -307,18 +299,22 @@ namespace POE1Tools.Utilities
             return Math.Max(0, Math.Min(screenSize - 1, pixel));
         }
 
-        // Percent of the main monitor size, to the pixel it is on the current resolution
+        // Percent of the game screen (the monitor Path of Exile is on), to the desktop pixel it is on that monitor
         public Point PercentToPixelPosition(double xPercent, double yPercent)
         {
-            return new Point(PercentToPixel(xPercent, GetSystemMetrics(0)), PercentToPixel(yPercent, GetSystemMetrics(1)));
+            Rectangle screen = ScreenHelper.Current.Bounds;
+            return new Point(screen.X + PercentToPixel(xPercent, screen.Width), screen.Y + PercentToPixel(yPercent, screen.Height));
         }
 
-        // Where the cursor is, in percent of the main monitor size
+        // Where the cursor is, in percent of the game screen size (clamped, if the cursor is on another monitor)
         public void GetCurrentMousePercentPosition(out double xPercent, out double yPercent)
         {
             GetCursorPos(out POINT pos);
-            xPercent = PixelToPercent(pos.X, GetSystemMetrics(0));
-            yPercent = PixelToPercent(pos.Y, GetSystemMetrics(1));
+            Rectangle screen = ScreenHelper.Current.Bounds;
+            int x = Math.Max(0, Math.Min(screen.Width - 1, pos.X - screen.X));
+            int y = Math.Max(0, Math.Min(screen.Height - 1, pos.Y - screen.Y));
+            xPercent = PixelToPercent(x, screen.Width);
+            yPercent = PixelToPercent(y, screen.Height);
         }
 
         public Point GetCurrentMousePixelPosition()
@@ -327,7 +323,7 @@ namespace POE1Tools.Utilities
             return new Point(pos.X, pos.Y);
         }
 
-        // Move the cursor to the exact pixel (x, y) of the main monitor
+        // Move the cursor to the exact desktop pixel (x, y), on any monitor
         public void MoveMouseTo(int x, int y)
         {
             INPUT[] inputs = new INPUT[1];
@@ -337,15 +333,18 @@ namespace POE1Tools.Utilities
 
         private INPUT CreateMoveInput(int x, int y)
         {
-            int screenWidth = GetSystemMetrics(0);
-            int screenHeight = GetSystemMetrics(1);
+            // The absolute range covers the whole virtual desktop (all monitors), not only the main one
+            int left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+            int top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            int width = Math.Max(1, GetSystemMetrics(SM_CXVIRTUALSCREEN));
+            int height = Math.Max(1, GetSystemMetrics(SM_CYVIRTUALSCREEN));
 
             // Aim at the pixel center so the absolute coordinate maps back to the exact pixel
             INPUT input = new INPUT();
             input.type = INPUT_MOUSE;
-            input.mi.dx = (int)(((long)x * 65536 + 32768) / screenWidth);
-            input.mi.dy = (int)(((long)y * 65536 + 32768) / screenHeight);
-            input.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+            input.mi.dx = (int)(((long)(x - left) * 65536 + 32768) / width);
+            input.mi.dy = (int)(((long)(y - top) * 65536 + 32768) / height);
+            input.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
             return input;
         }
 

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -24,6 +24,11 @@ namespace POE1Tools.Utilities
         private static readonly Regex GeneratingRegex = new Regex(@"Generating level \d+ area ""([^""]+)""", RegexOptions.Compiled);
         // [INFO Client 1234] : You have entered Celestial Hideout.
         private static readonly Regex EnteredRegex = new Regex(@"You have entered (.+?)\.\s*$", RegexOptions.Compiled);
+
+        /// <summary>Raised (on the thread calling Poll) for every new line written to Client.txt after we started reading it.</summary>
+        public event Action<string> LineRead;
+        // False while scanning the old tail of the log on open, those lines are not new
+        private bool _raiseEvents = true;
 
         private string _path;
         private long _position;
@@ -68,6 +73,7 @@ namespace POE1Tools.Utilities
             InHideout = false;
             CurrentArea = "";
             _hasAreaIds = false;
+            _raiseEvents = false;
             try
             {
                 long length = new FileInfo(path).Length;
@@ -77,6 +83,7 @@ namespace POE1Tools.Utilities
             }
             catch (IOException) { _path = null; }
             catch (UnauthorizedAccessException) { _path = null; }
+            finally { _raiseEvents = true; }
         }
 
         // Parse every complete line from 'from' to the end of the file. A trailing line the game is still
@@ -122,6 +129,8 @@ namespace POE1Tools.Utilities
 
         private void ParseLine(string line)
         {
+            if (_raiseEvents) LineRead?.Invoke(line);
+
             Match m = GeneratingRegex.Match(line);
             if (m.Success)
             {

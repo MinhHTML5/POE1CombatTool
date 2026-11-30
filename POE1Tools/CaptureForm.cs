@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -49,7 +49,7 @@ namespace POE1Tools
             Bitmap screenshot;
             try
             {
-                screenshot = ScreenMatcher.CapturePrimaryScreen();
+                screenshot = ScreenMatcher.CaptureGameScreen();
             }
             catch (Exception ex)
             {

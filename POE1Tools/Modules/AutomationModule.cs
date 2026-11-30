@@ -1,4 +1,4 @@
-using POE1Tools.Utilities;
+﻿using POE1Tools.Utilities;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -125,6 +125,17 @@ namespace POE1Tools.Modules
         public void Start()
         {
 
+        }
+
+        // New Client.txt lines, filled by the main thread while playing and read by the playback thread
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _logLines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+
+        public void OnClientLogLine(string line)
+        {
+            if (!IsPlaying) return;
+            _logLines.Enqueue(line);
+            // Nobody is reading (should not happen), don't grow forever
+            while (_logLines.Count > 1000) _logLines.TryDequeue(out _);
         }
 
         public void Stop()
@@ -325,16 +336,18 @@ namespace POE1Tools.Modules
             if (!_recording) return;
             if ((int)key == 0 || (int)key >= 255) return;
 
+            // The mouse position goes with the key, the cursor is put there again on playback
+            _inputHook.GetCurrentMousePercentPosition(out double xPercent, out double yPercent);
             if (isDown)
             {
                 if (!_recordHeldKeys.Add(key)) return; // Key repeat
-                AddRecordedAction(new MacroAction { Type = MacroActionType.KeyDown, Key = key });
+                AddRecordedAction(new MacroAction { Type = MacroActionType.KeyDown, Key = key, HasPosition = true, XPercent = xPercent, YPercent = yPercent });
             }
             else
             {
                 // A key that was already held when the recording started (usually the hotkey's Ctrl)
                 if (!_recordHeldKeys.Remove(key)) return;
-                AddRecordedAction(new MacroAction { Type = MacroActionType.KeyUp, Key = key });
+                AddRecordedAction(new MacroAction { Type = MacroActionType.KeyUp, Key = key, HasPosition = true, XPercent = xPercent, YPercent = yPercent });
             }
         }
 
@@ -389,7 +402,12 @@ namespace POE1Tools.Modules
             }
 
             if (_recording) StopRecording();
-            else StartRecording();
+            else
+            {
+                // Positions are saved as percent of the monitor the game is on, so find it first
+                _main?.DetectGameScreen();
+                StartRecording();
+            }
         }
 
         private void TogglePlayback()
@@ -406,6 +424,9 @@ namespace POE1Tools.Modules
                 StopPlayback("Stopped.");
                 return;
             }
+
+            // Play on the monitor the game is on right now
+            _main?.DetectGameScreen();
 
             // The action preset goes first, the macro preset alone is the fallback
             string error = "";
@@ -630,6 +651,8 @@ namespace POE1Tools.Modules
         private int RunStep(AutomationStep step, HashSet<Keys> heldKeys, HashSet<MouseButtons> heldButtons)
         {
             int duration = Math.Max(step.Duration, MIN_LOOP_DURATION);
+            // Only the lines written while this macro plays count
+            while (_logLines.TryDequeue(out _)) { }
             Stopwatch stepWatch = Stopwatch.StartNew();
             Stopwatch loopWatch = new Stopwatch();
             int loopsDone = 0;
@@ -651,13 +674,17 @@ namespace POE1Tools.Modules
                 {
                     MacroAction action = step.Actions[i];
                     int jump;
-                    if (action.IsMouse)
+                    if (action.IsMouse || action.HasPosition)
                     {
-                        // Put the cursor in place ahead of time (right away if the previous action was less than that ago)
+                        // Put the cursor in place ahead of time (right away if the previous action was less than that ago).
+                        // Keys recorded with a position get the cursor there too
                         jump = WaitUntil(loopWatch, action.Time - MOUSE_MOVE_LEAD_TIME, step, stepWatch);
                         if (jump != AutomationStep.NO_JUMP) return jump;
                         System.Drawing.Point movePos = _inputHook.PercentToPixelPosition(action.XPercent, action.YPercent);
-                        _inputHook.MoveMouseTo(movePos.X, movePos.Y);
+                        if (action.IsMouse || movePos != _inputHook.GetCurrentMousePixelPosition())
+                        {
+                            _inputHook.MoveMouseTo(movePos.X, movePos.Y);
+                        }
                     }
 
                     jump = WaitUntil(loopWatch, action.Time, step, stepWatch);
@@ -766,6 +793,16 @@ namespace POE1Tools.Modules
                     if (percent >= check.MatchPercent) return PickTarget(check.Targets);
                 }
 
+                while (_logLines.TryDequeue(out string logLine))
+                {
+                    foreach (AutomationLogCheck check in step.LogChecks)
+                    {
+                        if (logLine.IndexOf(check.Text, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        _lastCheckInfo = "Client.txt line matched \"" + check.Text + "\"";
+                        return PickTarget(check.Targets);
+                    }
+                }
+
                 if (loopWatch.ElapsedMilliseconds >= time) return AutomationStep.NO_JUMP;
                 Thread.Sleep(1);
             }
@@ -789,6 +826,14 @@ namespace POE1Tools.Modules
         // Checked in this order every time the macro played until its end. It loops again if none is met
         public List<AutomationEndCheck> EndChecks = new List<AutomationEndCheck>();
         public List<AutomationScreenCheck> Checks = new List<AutomationScreenCheck>();
+        public List<AutomationLogCheck> LogChecks = new List<AutomationLogCheck>();
+    }
+
+    // Met when a new line of Client.txt contains the text (ignoring case)
+    public class AutomationLogCheck
+    {
+        public string Text;
+        public int[] Targets;
     }
 
     // Met when the macro has looped at least that many times, and the step has been running for at least that long.

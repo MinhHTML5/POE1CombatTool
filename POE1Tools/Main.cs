@@ -249,7 +249,7 @@ namespace POE1Tools
 
         // Find the Path of Exile window and switch the dropdown to the screen it is on.
         // Returns false (selection unchanged) if the game isn't running or has no window.
-        private bool DetectGameScreen()
+        public bool DetectGameScreen()
         {
             IntPtr hwnd = IntPtr.Zero;
             foreach (Process proc in Process.GetProcesses())
@@ -288,6 +288,7 @@ namespace POE1Tools
             _flaskModule = new FlaskModule(this, _windowsUtil, _inputHook, _colorUtil);
             _skillModule = new SkillModule(this, _windowsUtil, _inputHook, _flaskModule);
             _automationModule = new AutomationModule(this, _windowsUtil, _inputHook);
+            _clientLog.LineRead += _automationModule.OnClientLogLine;
 
             _inputHook.RegisterRawInputDevices(this.Handle, OnMouseKeyEvent, OnKeyEvent);
 
@@ -396,9 +397,10 @@ namespace POE1Tools
             // Hideout detection from Client.txt: flasks are paused there, and resume on entering a map
             bool flaskLogic = shouldDoLogic;
             bool hideoutDisabled = false;
+            // Client.txt is also read while an automation plays, its links can wait for a line of it
+            if (_chkPauseInHideout.Checked || _automationModule.IsPlaying) _clientLog.Poll();
             if (_chkPauseInHideout.Checked)
             {
-                _clientLog.Poll();
                 if (_clientLog.InHideout)
                 {
                     hideoutDisabled = true;

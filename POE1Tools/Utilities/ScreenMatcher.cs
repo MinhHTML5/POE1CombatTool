@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
@@ -30,7 +30,9 @@ namespace POE1Tools.Utilities
         // Capture the area, and return how many percent of its pixels are similar to the sample
         public double GetMatchPercent(int colorTolerance)
         {
-            _graphics.CopyFromScreen(_region.X, _region.Y, 0, 0, _region.Size);
+            // The region is relative to the game screen
+            Point origin = ScreenHelper.Current.Bounds.Location;
+            _graphics.CopyFromScreen(origin.X + _region.X, origin.Y + _region.Y, 0, 0, _region.Size);
             ReadPixels(_bitmap, _screenPixels);
 
             int matched = 0;
@@ -56,9 +58,9 @@ namespace POE1Tools.Utilities
 
 
 
-        public static Bitmap CapturePrimaryScreen()
+        public static Bitmap CaptureGameScreen()
         {
-            Rectangle bounds = Screen.PrimaryScreen.Bounds;
+            Rectangle bounds = ScreenHelper.Current.Bounds;
             Bitmap bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
             using (Graphics graphics = Graphics.FromImage(bitmap))
             {

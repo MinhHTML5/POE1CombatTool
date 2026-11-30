@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -40,6 +40,7 @@ namespace POE1Tools.Utilities
         private readonly int _textTolerance;
         private readonly Rectangle _region;
         private readonly Point _screenCenter;
+        private readonly Point _origin;
         private readonly int _rowStep, _minRunWidth, _maxGap, _minHeight, _maxHeight, _textHalfHeight;
         private readonly int[] _pixels;
         private readonly Bitmap _bitmap;
@@ -50,7 +51,9 @@ namespace POE1Tools.Utilities
 
         public ItemLabelScanner(ItemPickupSettings settings)
         {
-            Rectangle screen = Screen.PrimaryScreen.Bounds;
+            Rectangle screen = ScreenHelper.Current.Bounds;
+            _origin = screen.Location;
+            // Everything below is relative to the game screen, only the capture and the result use desktop coordinates
             _screenCenter = new Point(screen.Width / 2, screen.Height / 2);
 
             int left = InputHook.PercentToPixel(Math.Min(settings.RegionLeft, settings.RegionRight), screen.Width);
@@ -94,7 +97,7 @@ namespace POE1Tools.Utilities
         // Returns false if there is no label. The point is in screen pixels, and is inside the label.
         public bool FindNearestLabel(out Point clickPoint)
         {
-            _graphics.CopyFromScreen(_region.X, _region.Y, 0, 0, _region.Size);
+            _graphics.CopyFromScreen(_origin.X + _region.X, _origin.Y + _region.Y, 0, 0, _region.Size);
             BitmapData data = _bitmap.LockBits(new Rectangle(Point.Empty, _region.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
             try
             {
@@ -104,7 +107,9 @@ namespace POE1Tools.Utilities
             {
                 _bitmap.UnlockBits(data);
             }
-            return FindNearestLabelInPixels(out clickPoint);
+            bool found = FindNearestLabelInPixels(out clickPoint);
+            if (found) clickPoint = new Point(clickPoint.X + _origin.X, clickPoint.Y + _origin.Y);
+            return found;
         }
 
         private bool FindNearestLabelInPixels(out Point clickPoint)
